@@ -20,8 +20,11 @@ if (!secret) {
 }
 
 return $input.all().map((item) => {
-  // Canonical JSON: the signature covers these exact bytes.
-  const body = JSON.stringify(item.json.payload ?? {});
+  // The signature covers the exact bytes that will be sent. A GET carries no
+  // body, so it signs the empty string — signing "{}" while sending nothing is
+  // the mismatch that makes a correct secret look like an auth failure.
+  const method = (item.json.method ?? 'POST').toUpperCase();
+  const body = method === 'GET' ? '' : JSON.stringify(item.json.payload ?? {});
   const timestamp = Math.floor(Date.now() / 1000).toString();
   const signature = crypto
     .createHmac('sha256', secret)
@@ -31,6 +34,7 @@ return $input.all().map((item) => {
   return {
     json: {
       url: `${$env.TECHNOCEDE_API_BASE}${item.json.path}`,
+      method,
       body,
       tenantId: item.json.tenantId,
       headers: {

@@ -80,3 +80,24 @@ def test_credentials_cannot_be_read_with_a_rotated_key():
     ciphertext = CredentialCipher().encrypt({"a": "b"})
     with pytest.raises(RuntimeError):
         CredentialCipher(Fernet.generate_key().decode()).decrypt(ciphertext)
+
+
+@pytest.mark.asyncio
+async def test_a_get_request_signs_the_empty_body():
+    """A GET carries no body, so the signature must cover the empty string.
+
+    Signing "{}" while sending nothing makes a correct secret look like an
+    auth failure, which is a miserable thing to debug in a client's n8n
+    instance. Both callers — scripts/call_api.py and n8n/snippets/sign-request.js
+    — follow this convention.
+    """
+    from app.config import get_settings
+
+    secret = get_settings().n8n_hmac_secret
+    ts = str(int(time.time()))
+    await verify_signature(_Request(b""), ts, build_signature(secret, ts, b""))
+
+
+def test_signing_empty_body_differs_from_signing_an_empty_object():
+    """Guards the convention itself: these must not be interchangeable."""
+    assert build_signature("s", "1766400000", b"") != build_signature("s", "1766400000", b"{}")
