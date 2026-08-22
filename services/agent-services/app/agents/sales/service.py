@@ -282,8 +282,12 @@ class SalesAgent:
             catalogue=self._catalogue(),
         )
 
+        # History is stored verbatim — it is the client's own record — but it is
+        # redacted on the way into the prompt, the same as the live message.
+        # Redacting only the current turn leaks every identifier the customer
+        # sent earlier in the thread.
         history_lines = [
-            f"{'Customer' if m.direction == 'inbound' else 'You'}: {m.body}"
+            f"{'Customer' if m.direction == 'inbound' else 'You'}: {redact_if_enabled(m.body)}"
             for m in self._history(conversation)
         ]
 
@@ -293,7 +297,10 @@ class SalesAgent:
             f"Current time (SAST): {datetime.now(UTC).astimezone().isoformat(timespec='minutes')}",
         ]
         if conversation.summary:
-            parts.append(f"\nEarlier in this conversation:\n{conversation.summary}")
+            parts.append(
+                "\nEarlier in this conversation:\n"
+                + redact_if_enabled(conversation.summary)
+            )
         if history_lines:
             parts.append("\nRecent messages:\n" + "\n".join(history_lines))
         parts.append(f"\nThe customer has just said:\n{redact_if_enabled(inbound.text)}")

@@ -462,7 +462,8 @@ class CollectionAction(Base):
     )
     stage: Mapped[int] = mapped_column(Integer, nullable=False)
     channel: Mapped[str] = mapped_column(String(32), nullable=False)
-    tone: Mapped[str] = mapped_column(String(32), nullable=False)
+    # Wide enough for the longest label in ageing.STAGE_TONE.
+    tone: Mapped[str] = mapped_column(String(64), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     approved_by: Mapped[str | None] = mapped_column(String(128))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
