@@ -1,0 +1,116 @@
+# Tender rules reference data.
+#
+# IMPORTANT — these are operational defaults, not legal advice, and they move.
+# Procurement thresholds and CIDB tender value ranges are amended by regulation
+# and gazette. Every value here is overridable per tenant in
+# AgentSubscription.config, and the whole file is reviewed at each release.
+# Verify against the current Preferential Procurement Regulations and the CIDB
+# Register of Contractors before relying on an output commercially.
+#
+# Last reviewed: 2026-08 — see docs/agents/02-tender.md for the review checklist.
+
+preference:
+  # Preferential Procurement Regulations 2022 (effective 16 January 2023).
+  # The price formula is stable; the *specific goals* are set by each organ of
+  # state per tender, so they must be read off the bid document rather than
+  # assumed. We model that as `specific_goal_points` on the tender itself.
+  threshold_rand_value_cents: 5000000000  # R50m — at or below use 80/20, above use 90/10
+  systems:
+    "80/20":
+      price_points: 80
+      specific_goal_points: 20
+    "90/10":
+      price_points: 90
+      specific_goal_points: 10
+
+  # Legacy B-BBEE level table from the 2017 Regulations. Those regulations were
+  # set aside by the Constitutional Court (Minister of Finance v Afribusiness
+  # NPC), and under the 2022 Regulations an organ of state defines its own
+  # specific goals. Many buyers still use B-BBEE level as the goal, so we keep
+  # this as an *estimate only* and label every output that uses it.
+  bbbee_level_points_estimate:
+    "80/20": {1: 20, 2: 18, 3: 14, 4: 12, 5: 8, 6: 6, 7: 4, 8: 2}
+    "90/10": {1: 10, 2: 9, 3: 6, 4: 5, 5: 4, 6: 3, 7: 2, 8: 1}
+
+cidb:
+  # Eligibility is decided by comparing designations, not rand values.
+  # A tender states a required grading such as "5CE" or "6GB"; a contractor
+  # holds one. Grade must be >= required and the class of works must match.
+  # This is how the check actually works in practice, and it needs no gazetted
+  # value table that would go stale between amendments.
+  #
+  # A "PE" suffix marks a Potentially Emerging contractor, who may tender one
+  # grade above their registration on qualifying projects. We surface that as a
+  # flag for a human rather than assuming it applies.
+  max_grade: 9
+  classes:
+    CE: Civil engineering works
+    GB: General building works
+    EB: Electrical engineering works (buildings)
+    EP: Electrical engineering works (infrastructure)
+    ME: Mechanical engineering works
+    SB: Structural steelwork
+    SF: Fire prevention and protection
+    SO: Building excavations, shafts and lateral support
+    SQ: Corrosion protection
+
+# Standard Bidding Documents commonly required on national and provincial
+# tenders. Municipalities issue the MBD equivalents. The agent produces this as
+# a checklist to chase, not as a claim about a specific tender.
+sbd_forms:
+  - code: SBD1
+    name: Invitation to bid
+    always_required: true
+  - code: SBD3.1
+    name: Pricing schedule — firm prices (purchases)
+    always_required: false
+  - code: SBD3.2
+    name: Pricing schedule — firm prices (services)
+    always_required: false
+  - code: SBD3.3
+    name: Pricing schedule — professional services
+    always_required: false
+  - code: SBD4
+    name: Bidder's disclosure (conflict of interest)
+    always_required: true
+  - code: SBD6.1
+    name: Preference points claim form
+    always_required: true
+  - code: SBD6.2
+    name: Declaration certificate for local production and content
+    always_required: false
+  - code: SBD8
+    name: Declaration of bidder's past supply chain management practices
+    always_required: true
+  - code: SBD9
+    name: Certificate of independent bid determination
+    always_required: true
+
+supporting_documents:
+  - code: CSD
+    name: Central Supplier Database registration (supplier number)
+    blocking: true
+  - code: TCS
+    name: SARS Tax Compliance Status PIN
+    blocking: true
+  - code: BBBEE
+    name: B-BBEE certificate or sworn affidavit (EME/QSE)
+    blocking: false
+  - code: CIPC
+    name: CIPC company registration documents
+    blocking: false
+  - code: BANK
+    name: Bank confirmation letter (not older than 3 months)
+    blocking: false
+  - code: COIDA
+    name: COIDA letter of good standing
+    blocking: false
+  - code: CIDB
+    name: CIDB registration certificate (construction only)
+    blocking: false
+  - code: REF
+    name: Reference letters / completed similar projects
+    blocking: false
+  - code: INS
+    name: Public liability insurance certificate
+    blocking: false
