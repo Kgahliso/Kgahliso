@@ -1,0 +1,244 @@
+{
+  "name": "Technocede \u2014 Collections: nightly accounting sync",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 23 * * *"
+            }
+          ]
+        }
+      },
+      "name": "Nightly 01:00 SAST",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -660,
+        300
+      ],
+      "id": "nightly-01:00-sast",
+      "notes": "23:00 UTC is 01:00 SAST the next day."
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ACCOUNTING_INVOICES_URL }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "Fetch invoices from accounting",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -440,
+        300
+      ],
+      "id": "fetch-invoices-from-accounting",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "notes": "Swap for the Xero / QuickBooks node once the client's OAuth connection is in place. Sage Business Cloud has no n8n node \u2014 it goes through its REST API here."
+    },
+    {
+      "parameters": {
+        "jsCode": "// A failed or empty sync must never look like \"everything is paid\".\n// The service never deletes invoices, and we refuse to post an empty\n// payload so a broken feed cannot quietly stop the client's collections.\nconst rows = $input.first().json.invoices ?? [];\nif (!rows.length) {\n  throw new Error('Accounting sync returned no invoices \u2014 refusing to post an empty book');\n}\nreturn [{ json: {\n  tenantId: $env.TECHNOCEDE_TENANT_ID,\n  path: '/v1/collections/sync',\n  payload: {\n    source: $env.ACCOUNTING_SOURCE ?? 'xero',\n    invoices: rows.map((r) => ({\n      external_id: r.InvoiceID ?? r.id,\n      number: r.InvoiceNumber ?? r.number,\n      customer_name: r.Contact?.Name ?? r.customer_name,\n      issue_date: (r.DateString ?? r.issue_date ?? '').slice(0, 10),\n      due_date: (r.DueDateString ?? r.due_date ?? '').slice(0, 10),\n      total_cents: Math.round(Number(r.Total ?? r.total) * 100),\n      amount_due_cents: Math.round(Number(r.AmountDue ?? r.amount_due) * 100),\n      status: (r.Status ?? r.status ?? 'open').toLowerCase(),\n      customer_msisdn: r.Contact?.Phones?.[0]?.PhoneNumber ?? r.customer_msisdn ?? null,\n      customer_email: r.Contact?.EmailAddress ?? r.customer_email ?? null,\n    })),\n  },\n}}];"
+      },
+      "name": "Map to the sync contract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        300
+      ],
+      "id": "map-to-the-sync-contract"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * HMAC signing for calls into the Technocede agent services.\n *\n * Drop this into a Code node immediately before every HTTP Request node that\n * targets the services. It signs the exact bytes that will be sent, so the\n * body built here is the body that must go out \u2014 do not let a later node\n * re-serialise it.\n *\n * Requires two n8n environment variables:\n *   TECHNOCEDE_HMAC_SECRET   shared secret, same value as N8N_HMAC_SECRET\n *   TECHNOCEDE_API_BASE      e.g. http://agent-services:8000\n *\n * The tenant is carried in X-Tenant-Id and may be a UUID or the slug.\n */\nconst crypto = require('crypto');\n\nconst secret = $env.TECHNOCEDE_HMAC_SECRET;\nif (!secret) {\n  throw new Error('TECHNOCEDE_HMAC_SECRET is not set on this n8n instance');\n}\n\nreturn $input.all().map((item) => {\n  // Canonical JSON: the signature covers these exact bytes.\n  const body = JSON.stringify(item.json.payload ?? {});\n  const timestamp = Math.floor(Date.now() / 1000).toString();\n  const signature = crypto\n    .createHmac('sha256', secret)\n    .update(`${timestamp}.${body}`)\n    .digest('hex');\n\n  return {\n    json: {\n      url: `${$env.TECHNOCEDE_API_BASE}${item.json.path}`,\n      body,\n      tenantId: item.json.tenantId,\n      headers: {\n        'Content-Type': 'application/json',\n        'X-Tenant-Id': item.json.tenantId,\n        'X-Technocede-Timestamp': timestamp,\n        'X-Technocede-Signature': `sha256=${signature}`,\n      },\n    },\n  };\n});"
+      },
+      "name": "Sign request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "id": "sign-request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify($json.headers) }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "name": "Sync the debtors book",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        220,
+        300
+      ],
+      "id": "sync-the-debtors-book",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: {\n  tenantId: $env.TECHNOCEDE_TENANT_ID,\n  path: '/v1/collections/promises/review',\n  payload: {},\n}}];"
+      },
+      "name": "Build the promise review request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "id": "build-the-promise-review-request"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * HMAC signing for calls into the Technocede agent services.\n *\n * Drop this into a Code node immediately before every HTTP Request node that\n * targets the services. It signs the exact bytes that will be sent, so the\n * body built here is the body that must go out \u2014 do not let a later node\n * re-serialise it.\n *\n * Requires two n8n environment variables:\n *   TECHNOCEDE_HMAC_SECRET   shared secret, same value as N8N_HMAC_SECRET\n *   TECHNOCEDE_API_BASE      e.g. http://agent-services:8000\n *\n * The tenant is carried in X-Tenant-Id and may be a UUID or the slug.\n */\nconst crypto = require('crypto');\n\nconst secret = $env.TECHNOCEDE_HMAC_SECRET;\nif (!secret) {\n  throw new Error('TECHNOCEDE_HMAC_SECRET is not set on this n8n instance');\n}\n\nreturn $input.all().map((item) => {\n  // Canonical JSON: the signature covers these exact bytes.\n  const body = JSON.stringify(item.json.payload ?? {});\n  const timestamp = Math.floor(Date.now() / 1000).toString();\n  const signature = crypto\n    .createHmac('sha256', secret)\n    .update(`${timestamp}.${body}`)\n    .digest('hex');\n\n  return {\n    json: {\n      url: `${$env.TECHNOCEDE_API_BASE}${item.json.path}`,\n      body,\n      tenantId: item.json.tenantId,\n      headers: {\n        'Content-Type': 'application/json',\n        'X-Tenant-Id': item.json.tenantId,\n        'X-Technocede-Timestamp': timestamp,\n        'X-Technocede-Signature': `sha256=${signature}`,\n      },\n    },\n  };\n});"
+      },
+      "name": "Sign review request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "id": "sign-review-request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify($json.headers) }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "name": "Review promises to pay",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        880,
+        300
+      ],
+      "id": "review-promises-to-pay",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Nightly 01:00 SAST": {
+      "main": [
+        [
+          {
+            "node": "Fetch invoices from accounting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch invoices from accounting": {
+      "main": [
+        [
+          {
+            "node": "Map to the sync contract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map to the sync contract": {
+      "main": [
+        [
+          {
+            "node": "Sign request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign request": {
+      "main": [
+        [
+          {
+            "node": "Sync the debtors book",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sync the debtors book": {
+      "main": [
+        [
+          {
+            "node": "Build the promise review request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build the promise review request": {
+      "main": [
+        [
+          {
+            "node": "Sign review request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign review request": {
+      "main": [
+        [
+          {
+            "node": "Review promises to pay",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "timezone": "Africa/Johannesburg"
+  },
+  "active": false,
+  "tags": [
+    {
+      "name": "technocede"
+    }
+  ]
+}

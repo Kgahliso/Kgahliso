@@ -1,0 +1,315 @@
+{
+  "name": "Technocede \u2014 Tender: daily scan and shortlist",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 4 * * 1-5"
+            }
+          ]
+        }
+      },
+      "name": "Every weekday 06:00 SAST",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -760,
+        300
+      ],
+      "id": "every-weekday-06:00-sast",
+      "notes": "04:00 UTC is 06:00 SAST. Tender adverts land overnight; the client should have the shortlist before the working day starts."
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.TENDER_FEED_URL }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Fetch tender sources",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -540,
+        300
+      ],
+      "id": "fetch-tender-sources",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "notes": "Point this at the client's configured source. Technocede operates the collector; see docs/integrations.md for the sources supported and the terms each one is used under."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Map whatever the source returned onto the ingest contract. Anything we\n// cannot read is passed through as null \u2014 the service treats a missing\n// closing date as \"not stated\" rather than guessing one.\nconst tenantId = $env.TECHNOCEDE_TENANT_ID;\nreturn $input.all().flatMap((item) => (item.json.tenders ?? [item.json]).map((t) => ({\n  json: {\n    tenantId,\n    path: '/v1/tenders/ingest',\n    payload: {\n      source: t.source ?? 'etenders',\n      reference: t.reference ?? t.tender_no,\n      title: t.title ?? t.description,\n      buyer: t.buyer ?? t.department ?? null,\n      province: t.province ?? null,\n      category: t.category ?? null,\n      description: t.description ?? null,\n      closing_at: t.closing_at ?? null,\n      briefing_at: t.briefing_at ?? null,\n      briefing_compulsory: Boolean(t.briefing_compulsory),\n      estimated_value_cents: t.value_cents ?? null,\n      required_cidb_grading: t.cidb ?? null,\n      documents_url: t.documents_url ?? null,\n      document_text: t.document_text ?? null,\n      raw: t,\n    },\n  },\n})));"
+      },
+      "name": "Normalise adverts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        300
+      ],
+      "id": "normalise-adverts"
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "name": "One tender at a time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -100,
+        300
+      ],
+      "id": "one-tender-at-a-time",
+      "notes": "Assessment makes a model call per tender. Batching keeps us inside rate limits and makes a partial failure recoverable."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * HMAC signing for calls into the Technocede agent services.\n *\n * Drop this into a Code node immediately before every HTTP Request node that\n * targets the services. It signs the exact bytes that will be sent, so the\n * body built here is the body that must go out \u2014 do not let a later node\n * re-serialise it.\n *\n * Requires two n8n environment variables:\n *   TECHNOCEDE_HMAC_SECRET   shared secret, same value as N8N_HMAC_SECRET\n *   TECHNOCEDE_API_BASE      e.g. http://agent-services:8000\n *\n * The tenant is carried in X-Tenant-Id and may be a UUID or the slug.\n */\nconst crypto = require('crypto');\n\nconst secret = $env.TECHNOCEDE_HMAC_SECRET;\nif (!secret) {\n  throw new Error('TECHNOCEDE_HMAC_SECRET is not set on this n8n instance');\n}\n\nreturn $input.all().map((item) => {\n  // Canonical JSON: the signature covers these exact bytes.\n  const body = JSON.stringify(item.json.payload ?? {});\n  const timestamp = Math.floor(Date.now() / 1000).toString();\n  const signature = crypto\n    .createHmac('sha256', secret)\n    .update(`${timestamp}.${body}`)\n    .digest('hex');\n\n  return {\n    json: {\n      url: `${$env.TECHNOCEDE_API_BASE}${item.json.path}`,\n      body,\n      tenantId: item.json.tenantId,\n      headers: {\n        'Content-Type': 'application/json',\n        'X-Tenant-Id': item.json.tenantId,\n        'X-Technocede-Timestamp': timestamp,\n        'X-Technocede-Signature': `sha256=${signature}`,\n      },\n    },\n  };\n});"
+      },
+      "name": "Sign request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        120,
+        300
+      ],
+      "id": "sign-request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify($json.headers) }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "name": "Ingest and assess",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        340,
+        300
+      ],
+      "id": "ingest-and-assess",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {},
+      "name": "Collect results",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        560,
+        420
+      ],
+      "id": "collect-results"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Only surface what is worth the owner's attention: a recommendation to\n// bid, or a close call worth a human look. Everything else is filed.\nconst items = $input.all().map((i) => i.json).filter(Boolean);\nconst shortlist = items\n  .filter((t) => t.decision === 'bid' || (t.decision === 'review' && t.fit_score >= 55))\n  .sort((a, b) => b.fit_score - a.fit_score);\n\nconst lines = shortlist.map((t) => {\n  const closes = t.closing_at ? new Date(t.closing_at).toLocaleDateString('en-ZA') : 'not stated';\n  return `${t.fit_score}/100  ${t.reference} \u2014 ${t.title}\\n` +\n         `   closes ${closes} \u00b7 ${t.recommendation?.headline ?? ''}`;\n});\n\nconst skipped = items.length - shortlist.length;\nreturn [{ json: {\n  count: shortlist.length,\n  assessed: items.length,\n  text: shortlist.length\n    ? `Tenders worth a look today (${shortlist.length} of ${items.length} assessed):\\n\\n` +\n      lines.join('\\n\\n') +\n      `\\n\\n${skipped} did not meet your profile and were filed.`\n    : `No tenders matched your profile today. ${items.length} were assessed and filed.`,\n}}];"
+      },
+      "name": "Build the shortlist",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        300
+      ],
+      "id": "build-the-shortlist"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "name": "Anything to send?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ],
+      "id": "anything-to-send?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFY_WEBHOOK_URL }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text }) }}",
+        "options": {}
+      },
+      "name": "Send the digest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1220,
+        220
+      ],
+      "id": "send-the-digest"
+    },
+    {
+      "parameters": {},
+      "name": "Quiet day \u2014 no message",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1220,
+        380
+      ],
+      "id": "quiet-day---no-message",
+      "notes": "Deliberately silent. A daily 'nothing today' message trains the client to ignore the channel, which costs us the one that matters."
+    }
+  ],
+  "connections": {
+    "Every weekday 06:00 SAST": {
+      "main": [
+        [
+          {
+            "node": "Fetch tender sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch tender sources": {
+      "main": [
+        [
+          {
+            "node": "Normalise adverts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise adverts": {
+      "main": [
+        [
+          {
+            "node": "One tender at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One tender at a time": {
+      "main": [
+        [
+          {
+            "node": "Build the shortlist",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sign request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign request": {
+      "main": [
+        [
+          {
+            "node": "Ingest and assess",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ingest and assess": {
+      "main": [
+        [
+          {
+            "node": "One tender at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build the shortlist": {
+      "main": [
+        [
+          {
+            "node": "Anything to send?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything to send?": {
+      "main": [
+        [
+          {
+            "node": "Send the digest",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Quiet day \u2014 no message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "timezone": "Africa/Johannesburg"
+  },
+  "active": false,
+  "tags": [
+    {
+      "name": "technocede"
+    }
+  ]
+}

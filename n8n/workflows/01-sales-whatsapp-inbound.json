@@ -1,0 +1,433 @@
+{
+  "name": "Technocede \u2014 Sales: WhatsApp inbound",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp/inbound",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "name": "WhatsApp webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -720,
+        300
+      ],
+      "id": "whatsapp-webhook",
+      "webhookId": "whatsapp-inbound"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Meta signs every webhook with the app secret. An unverified webhook is\n// an open door for anyone who learns the URL.\nconst crypto = require('crypto');\nconst appSecret = $env.WHATSAPP_APP_SECRET;\nconst header = $input.first().json.headers['x-hub-signature-256'] || '';\nconst raw = $input.first().json.body;\nconst expected = 'sha256=' + crypto.createHmac('sha256', appSecret)\n  .update(typeof raw === 'string' ? raw : JSON.stringify(raw)).digest('hex');\nif (header.length !== expected.length ||\n    !crypto.timingSafeEqual(Buffer.from(header), Buffer.from(expected))) {\n  throw new Error('WhatsApp webhook signature verification failed');\n}\nreturn $input.all();"
+      },
+      "name": "Verify Meta signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -520,
+        300
+      ],
+      "id": "verify-meta-signature"
+    },
+    {
+      "parameters": {
+        "jsCode": "// A WhatsApp webhook may carry several messages, and also carries status\n// callbacks (delivered/read) that are not messages at all. Emit one item\n// per actual inbound text and drop the rest.\nconst out = [];\nfor (const item of $input.all()) {\n  const body = typeof item.json.body === 'string'\n    ? JSON.parse(item.json.body) : item.json.body;\n  for (const entry of body.entry ?? []) {\n    for (const change of entry.changes ?? []) {\n      const value = change.value ?? {};\n      const phoneNumberId = value.metadata?.phone_number_id;\n      for (const msg of value.messages ?? []) {\n        if (msg.type !== 'text') continue;\n        const contact = (value.contacts ?? [])[0];\n        out.push({ json: {\n          tenantId: $env['TENANT_FOR_' + phoneNumberId] || $env.TECHNOCEDE_TENANT_ID,\n          phoneNumberId,\n          path: '/v1/sales/inbound',\n          payload: {\n            msisdn: msg.from,\n            text: msg.text.body,\n            display_name: contact?.profile?.name,\n            provider_message_id: msg.id,\n            received_at: new Date(Number(msg.timestamp) * 1000).toISOString(),\n            channel: 'whatsapp',\n          },\n        }});\n      }\n    }\n  }\n}\nreturn out;"
+      },
+      "name": "Extract message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        300
+      ],
+      "id": "extract-message"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "ok"
+      },
+      "name": "Respond 200 immediately",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        120
+      ],
+      "id": "respond-200-immediately"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * HMAC signing for calls into the Technocede agent services.\n *\n * Drop this into a Code node immediately before every HTTP Request node that\n * targets the services. It signs the exact bytes that will be sent, so the\n * body built here is the body that must go out \u2014 do not let a later node\n * re-serialise it.\n *\n * Requires two n8n environment variables:\n *   TECHNOCEDE_HMAC_SECRET   shared secret, same value as N8N_HMAC_SECRET\n *   TECHNOCEDE_API_BASE      e.g. http://agent-services:8000\n *\n * The tenant is carried in X-Tenant-Id and may be a UUID or the slug.\n */\nconst crypto = require('crypto');\n\nconst secret = $env.TECHNOCEDE_HMAC_SECRET;\nif (!secret) {\n  throw new Error('TECHNOCEDE_HMAC_SECRET is not set on this n8n instance');\n}\n\nreturn $input.all().map((item) => {\n  // Canonical JSON: the signature covers these exact bytes.\n  const body = JSON.stringify(item.json.payload ?? {});\n  const timestamp = Math.floor(Date.now() / 1000).toString();\n  const signature = crypto\n    .createHmac('sha256', secret)\n    .update(`${timestamp}.${body}`)\n    .digest('hex');\n\n  return {\n    json: {\n      url: `${$env.TECHNOCEDE_API_BASE}${item.json.path}`,\n      body,\n      tenantId: item.json.tenantId,\n      headers: {\n        'Content-Type': 'application/json',\n        'X-Tenant-Id': item.json.tenantId,\n        'X-Technocede-Timestamp': timestamp,\n        'X-Technocede-Signature': `sha256=${signature}`,\n      },\n    },\n  };\n});\n"
+      },
+      "name": "Sign request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -100,
+        300
+      ],
+      "id": "sign-request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify($json.headers) }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "neverError": false
+            }
+          }
+        }
+      },
+      "name": "Call sales agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        120,
+        300
+      ],
+      "id": "call-sales-agent",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.send_allowed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "name": "Can we send?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        340,
+        300
+      ],
+      "id": "can-we-send?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.requires_template }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "name": "Free-form or template?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        560,
+        220
+      ],
+      "id": "free-form-or-template?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $('Extract message').item.json.phoneNumberId }}/messages",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify({ 'Authorization': 'Bearer ' + $env.WHATSAPP_ACCESS_TOKEN, 'Content-Type': 'application/json' }) }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $('Extract message').item.json.payload.msisdn, type: 'template', template: { name: $env.WHATSAPP_REENGAGE_TEMPLATE, language: { code: 'en' } } }) }}",
+        "options": {}
+      },
+      "name": "Send WhatsApp template",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        800,
+        140
+      ],
+      "id": "send-whatsapp-template",
+      "notes": "Outside Meta's 24h customer service window a free-form reply is rejected. A pre-approved utility template re-opens the conversation."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $('Extract message').item.json.phoneNumberId }}/messages",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify({ 'Authorization': 'Bearer ' + $env.WHATSAPP_ACCESS_TOKEN, 'Content-Type': 'application/json' }) }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $('Extract message').item.json.payload.msisdn, type: 'text', text: { body: $('Call sales agent').item.json.reply.reply_text } }) }}",
+        "options": {}
+      },
+      "name": "Send WhatsApp reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        800,
+        300
+      ],
+      "id": "send-whatsapp-reply"
+    },
+    {
+      "parameters": {},
+      "name": "Suppressed \u2014 log only",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        560,
+        440
+      ],
+      "id": "suppressed-\u2014-log-only",
+      "notes": "Contact opted out, or a human owns the thread. The service has already written the audit row; nothing is sent."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Call sales agent').item.json.reply.handover_required }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "name": "Handover needed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        300
+      ],
+      "id": "handover-needed?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HANDOVER_WEBHOOK_URL }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: 'Handover needed (' + $('Call sales agent').item.json.reply.handover_reason + ') from ' + $('Extract message').item.json.payload.msisdn + ': ' + ($('Call sales agent').item.json.reply.handover_note || '') }) }}",
+        "options": {}
+      },
+      "name": "Notify the sales team",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1260,
+        220
+      ],
+      "id": "notify-the-sales-team"
+    },
+    {
+      "parameters": {},
+      "name": "Done",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1260,
+        380
+      ],
+      "id": "done"
+    }
+  ],
+  "connections": {
+    "WhatsApp webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify Meta signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Meta signature": {
+      "main": [
+        [
+          {
+            "node": "Extract message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Respond 200 immediately",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract message": {
+      "main": [
+        [
+          {
+            "node": "Sign request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign request": {
+      "main": [
+        [
+          {
+            "node": "Call sales agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call sales agent": {
+      "main": [
+        [
+          {
+            "node": "Can we send?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Can we send?": {
+      "main": [
+        [
+          {
+            "node": "Free-form or template?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Suppressed \u2014 log only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Free-form or template?": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp template",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send WhatsApp reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send WhatsApp template": {
+      "main": [
+        [
+          {
+            "node": "Handover needed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send WhatsApp reply": {
+      "main": [
+        [
+          {
+            "node": "Handover needed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handover needed?": {
+      "main": [
+        [
+          {
+            "node": "Notify the sales team",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true
+  },
+  "active": false,
+  "tags": [
+    {
+      "name": "technocede"
+    }
+  ]
+}

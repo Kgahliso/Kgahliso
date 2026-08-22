@@ -1,0 +1,397 @@
+{
+  "name": "Technocede \u2014 Collections: daily worklist",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * 1-5"
+            }
+          ]
+        }
+      },
+      "name": "Weekdays 09:00 SAST",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -760,
+        300
+      ],
+      "id": "weekdays-09:00-sast",
+      "notes": "07:00 UTC is 09:00 SAST. Deliberately mid-morning on weekdays only \u2014 a payment reminder at 07:00 or on a Sunday reads as harassment."
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: {\n  tenantId: $env.TECHNOCEDE_TENANT_ID,\n  path: '/v1/collections/worklist',\n  payload: {},\n}}];"
+      },
+      "name": "Build the worklist request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -540,
+        300
+      ],
+      "id": "build-the-worklist-request"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * HMAC signing for calls into the Technocede agent services.\n *\n * Drop this into a Code node immediately before every HTTP Request node that\n * targets the services. It signs the exact bytes that will be sent, so the\n * body built here is the body that must go out \u2014 do not let a later node\n * re-serialise it.\n *\n * Requires two n8n environment variables:\n *   TECHNOCEDE_HMAC_SECRET   shared secret, same value as N8N_HMAC_SECRET\n *   TECHNOCEDE_API_BASE      e.g. http://agent-services:8000\n *\n * The tenant is carried in X-Tenant-Id and may be a UUID or the slug.\n */\nconst crypto = require('crypto');\n\nconst secret = $env.TECHNOCEDE_HMAC_SECRET;\nif (!secret) {\n  throw new Error('TECHNOCEDE_HMAC_SECRET is not set on this n8n instance');\n}\n\nreturn $input.all().map((item) => {\n  // Canonical JSON: the signature covers these exact bytes.\n  const body = JSON.stringify(item.json.payload ?? {});\n  const timestamp = Math.floor(Date.now() / 1000).toString();\n  const signature = crypto\n    .createHmac('sha256', secret)\n    .update(`${timestamp}.${body}`)\n    .digest('hex');\n\n  return {\n    json: {\n      url: `${$env.TECHNOCEDE_API_BASE}${item.json.path}`,\n      body,\n      tenantId: item.json.tenantId,\n      headers: {\n        'Content-Type': 'application/json',\n        'X-Tenant-Id': item.json.tenantId,\n        'X-Technocede-Timestamp': timestamp,\n        'X-Technocede-Signature': `sha256=${signature}`,\n      },\n    },\n  };\n});"
+      },
+      "name": "Sign request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        300
+      ],
+      "id": "sign-request"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify($json.headers) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Get the worklist",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -100,
+        300
+      ],
+      "id": "get-the-worklist",
+      "retryOnFail": true,
+      "maxTries": 3
+    },
+    {
+      "parameters": {
+        "jsCode": "// Cap the daily volume. Working the top of the list beats spraying the\n// whole book, and a sudden burst of messages is what gets a WhatsApp\n// number rate-limited or reported.\nconst limit = Number($env.COLLECTIONS_DAILY_LIMIT ?? 15);\nconst data = $input.first().json;\nreturn (data.chase ?? []).slice(0, limit).map((item) => ({\n  json: { ...item, tenantId: $env.TECHNOCEDE_TENANT_ID },\n}));"
+      },
+      "name": "Split into chase items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        120,
+        300
+      ],
+      "id": "split-into-chase-items"
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "name": "One invoice at a time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        340,
+        300
+      ],
+      "id": "one-invoice-at-a-time"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nreturn [{ json: {\n  tenantId: item.tenantId,\n  invoiceId: item.invoice_id,\n  requiresHuman: item.requires_human,\n  customer: item.customer_name,\n  number: item.number,\n  path: `/v1/collections/invoices/${item.invoice_id}/draft`,\n  payload: { channel: 'whatsapp' },\n}}];"
+      },
+      "name": "Build the draft request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        300
+      ],
+      "id": "build-the-draft-request"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * HMAC signing for calls into the Technocede agent services.\n *\n * Drop this into a Code node immediately before every HTTP Request node that\n * targets the services. It signs the exact bytes that will be sent, so the\n * body built here is the body that must go out \u2014 do not let a later node\n * re-serialise it.\n *\n * Requires two n8n environment variables:\n *   TECHNOCEDE_HMAC_SECRET   shared secret, same value as N8N_HMAC_SECRET\n *   TECHNOCEDE_API_BASE      e.g. http://agent-services:8000\n *\n * The tenant is carried in X-Tenant-Id and may be a UUID or the slug.\n */\nconst crypto = require('crypto');\n\nconst secret = $env.TECHNOCEDE_HMAC_SECRET;\nif (!secret) {\n  throw new Error('TECHNOCEDE_HMAC_SECRET is not set on this n8n instance');\n}\n\nreturn $input.all().map((item) => {\n  // Canonical JSON: the signature covers these exact bytes.\n  const body = JSON.stringify(item.json.payload ?? {});\n  const timestamp = Math.floor(Date.now() / 1000).toString();\n  const signature = crypto\n    .createHmac('sha256', secret)\n    .update(`${timestamp}.${body}`)\n    .digest('hex');\n\n  return {\n    json: {\n      url: `${$env.TECHNOCEDE_API_BASE}${item.json.path}`,\n      body,\n      tenantId: item.json.tenantId,\n      headers: {\n        'Content-Type': 'application/json',\n        'X-Tenant-Id': item.json.tenantId,\n        'X-Technocede-Timestamp': timestamp,\n        'X-Technocede-Signature': `sha256=${signature}`,\n      },\n    },\n  };\n});"
+      },
+      "name": "Sign draft request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        300
+      ],
+      "id": "sign-draft-request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify($json.headers) }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "name": "Draft the reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1000,
+        300
+      ],
+      "id": "draft-the-reminder",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.requires_human_approval }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "name": "Needs approval?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        300
+      ],
+      "id": "needs-approval?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFY_WEBHOOK_URL }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: 'Approval needed before sending:\\n' + $json.body + '\\n\\nReason: ' + ($json.approval_reason || 'escalation stage') }) }}",
+        "options": {}
+      },
+      "name": "Queue for owner approval",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1440,
+        200
+      ],
+      "id": "queue-for-owner-approval"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify({ 'Authorization': 'Bearer ' + $env.WHATSAPP_ACCESS_TOKEN, 'Content-Type': 'application/json' }) }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $('Build the draft request').item.json.customerMsisdn, type: 'text', text: { body: $json.body } }) }}",
+        "options": {}
+      },
+      "name": "Send the reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1440,
+        380
+      ],
+      "id": "send-the-reminder",
+      "notes": "Collections reminders to a contact outside the 24h window need an approved utility template. Configure COLLECTIONS_TEMPLATE and switch this node to template mode for those; see docs/integrations.md."
+    },
+    {
+      "parameters": {},
+      "name": "Next invoice",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1660,
+        300
+      ],
+      "id": "next-invoice"
+    }
+  ],
+  "connections": {
+    "Weekdays 09:00 SAST": {
+      "main": [
+        [
+          {
+            "node": "Build the worklist request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build the worklist request": {
+      "main": [
+        [
+          {
+            "node": "Sign request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign request": {
+      "main": [
+        [
+          {
+            "node": "Get the worklist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the worklist": {
+      "main": [
+        [
+          {
+            "node": "Split into chase items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split into chase items": {
+      "main": [
+        [
+          {
+            "node": "One invoice at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One invoice at a time": {
+      "main": [
+        [
+          {
+            "node": "Next invoice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build the draft request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build the draft request": {
+      "main": [
+        [
+          {
+            "node": "Sign draft request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign draft request": {
+      "main": [
+        [
+          {
+            "node": "Draft the reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft the reminder": {
+      "main": [
+        [
+          {
+            "node": "Needs approval?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs approval?": {
+      "main": [
+        [
+          {
+            "node": "Queue for owner approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send the reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue for owner approval": {
+      "main": [
+        [
+          {
+            "node": "One invoice at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send the reminder": {
+      "main": [
+        [
+          {
+            "node": "One invoice at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "timezone": "Africa/Johannesburg"
+  },
+  "active": false,
+  "tags": [
+    {
+      "name": "technocede"
+    }
+  ]
+}

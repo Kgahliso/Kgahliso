@@ -1,0 +1,68 @@
+# Local development stack. Mirrors the af-south-1 topology closely enough that
+# a workflow built here imports and runs in staging unchanged.
+name: technocede
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: technocede
+      POSTGRES_PASSWORD: technocede
+      POSTGRES_DB: technocede
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U technocede"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  agent-services:
+    build: ./services/agent-services
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://technocede:technocede@postgres:5432/technocede
+      REDIS_URL: redis://redis:6379/0
+    ports: ["8000:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+  n8n:
+    image: n8nio/n8n:latest
+    environment:
+      # n8n keeps its own state in Postgres so a container restart does not
+      # lose in-flight executions or credentials.
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_DATABASE: technocede
+      DB_POSTGRESDB_USER: technocede
+      DB_POSTGRESDB_PASSWORD: technocede
+      DB_POSTGRESDB_SCHEMA: n8n
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-local-dev-key-change-me}
+      GENERIC_TIMEZONE: Africa/Johannesburg
+      TZ: Africa/Johannesburg
+      N8N_SECURE_COOKIE: "false"
+      # Consumed by the workflows themselves.
+      TECHNOCEDE_API_BASE: http://agent-services:8000
+      TECHNOCEDE_HMAC_SECRET: ${N8N_HMAC_SECRET:?set N8N_HMAC_SECRET in .env}
+      TECHNOCEDE_TENANT_ID: ${TECHNOCEDE_TENANT_ID:-demo-client}
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+    ports: ["5678:5678"]
+    volumes:
+      - n8ndata:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      agent-services: {condition: service_started}
+
+volumes:
+  pgdata:
+  n8ndata:

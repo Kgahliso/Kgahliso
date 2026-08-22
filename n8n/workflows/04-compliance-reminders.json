@@ -1,0 +1,296 @@
+{
+  "name": "Technocede \u2014 Compliance: deadline reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 5 * * 1-5"
+            }
+          ]
+        }
+      },
+      "name": "Weekdays 07:00 SAST",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -660,
+        300
+      ],
+      "id": "weekdays-07:00-sast",
+      "notes": "05:00 UTC is 07:00 SAST."
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: {\n  tenantId: $env.TECHNOCEDE_TENANT_ID,\n  path: '/v1/compliance/reminders',\n  payload: {},\n}}];"
+      },
+      "name": "Build the reminder request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -440,
+        300
+      ],
+      "id": "build-the-reminder-request"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * HMAC signing for calls into the Technocede agent services.\n *\n * Drop this into a Code node immediately before every HTTP Request node that\n * targets the services. It signs the exact bytes that will be sent, so the\n * body built here is the body that must go out \u2014 do not let a later node\n * re-serialise it.\n *\n * Requires two n8n environment variables:\n *   TECHNOCEDE_HMAC_SECRET   shared secret, same value as N8N_HMAC_SECRET\n *   TECHNOCEDE_API_BASE      e.g. http://agent-services:8000\n *\n * The tenant is carried in X-Tenant-Id and may be a UUID or the slug.\n */\nconst crypto = require('crypto');\n\nconst secret = $env.TECHNOCEDE_HMAC_SECRET;\nif (!secret) {\n  throw new Error('TECHNOCEDE_HMAC_SECRET is not set on this n8n instance');\n}\n\nreturn $input.all().map((item) => {\n  // Canonical JSON: the signature covers these exact bytes.\n  const body = JSON.stringify(item.json.payload ?? {});\n  const timestamp = Math.floor(Date.now() / 1000).toString();\n  const signature = crypto\n    .createHmac('sha256', secret)\n    .update(`${timestamp}.${body}`)\n    .digest('hex');\n\n  return {\n    json: {\n      url: `${$env.TECHNOCEDE_API_BASE}${item.json.path}`,\n      body,\n      tenantId: item.json.tenantId,\n      headers: {\n        'Content-Type': 'application/json',\n        'X-Tenant-Id': item.json.tenantId,\n        'X-Technocede-Timestamp': timestamp,\n        'X-Technocede-Signature': `sha256=${signature}`,\n      },\n    },\n  };\n});"
+      },
+      "name": "Sign request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        300
+      ],
+      "id": "sign-request"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify($json.headers) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Which obligations are due?",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        0,
+        300
+      ],
+      "id": "which-obligations-are-due?",
+      "retryOnFail": true,
+      "maxTries": 3
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.length || Object.keys($json).length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "name": "Anything due today?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "id": "anything-due-today?"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: {\n  tenantId: $env.TECHNOCEDE_TENANT_ID,\n  path: '/v1/compliance/briefing',\n  payload: {},\n}}];"
+      },
+      "name": "Build the briefing request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        220
+      ],
+      "id": "build-the-briefing-request"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * HMAC signing for calls into the Technocede agent services.\n *\n * Drop this into a Code node immediately before every HTTP Request node that\n * targets the services. It signs the exact bytes that will be sent, so the\n * body built here is the body that must go out \u2014 do not let a later node\n * re-serialise it.\n *\n * Requires two n8n environment variables:\n *   TECHNOCEDE_HMAC_SECRET   shared secret, same value as N8N_HMAC_SECRET\n *   TECHNOCEDE_API_BASE      e.g. http://agent-services:8000\n *\n * The tenant is carried in X-Tenant-Id and may be a UUID or the slug.\n */\nconst crypto = require('crypto');\n\nconst secret = $env.TECHNOCEDE_HMAC_SECRET;\nif (!secret) {\n  throw new Error('TECHNOCEDE_HMAC_SECRET is not set on this n8n instance');\n}\n\nreturn $input.all().map((item) => {\n  // Canonical JSON: the signature covers these exact bytes.\n  const body = JSON.stringify(item.json.payload ?? {});\n  const timestamp = Math.floor(Date.now() / 1000).toString();\n  const signature = crypto\n    .createHmac('sha256', secret)\n    .update(`${timestamp}.${body}`)\n    .digest('hex');\n\n  return {\n    json: {\n      url: `${$env.TECHNOCEDE_API_BASE}${item.json.path}`,\n      body,\n      tenantId: item.json.tenantId,\n      headers: {\n        'Content-Type': 'application/json',\n        'X-Tenant-Id': item.json.tenantId,\n        'X-Technocede-Timestamp': timestamp,\n        'X-Technocede-Signature': `sha256=${signature}`,\n      },\n    },\n  };\n});"
+      },
+      "name": "Sign briefing request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        220
+      ],
+      "id": "sign-briefing-request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify($json.headers) }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "name": "Generate the briefing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        880,
+        220
+      ],
+      "id": "generate-the-briefing",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFY_WEBHOOK_URL }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.headline + '\\n\\n' + $json.body + '\\n\\n' + ($json.priority_actions || []).map((a, i) => (i+1) + '. ' + a).join('\\n') }) }}",
+        "options": {}
+      },
+      "name": "Send to the owner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1100,
+        220
+      ],
+      "id": "send-to-the-owner"
+    },
+    {
+      "parameters": {},
+      "name": "Nothing due \u2014 stay quiet",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        440,
+        400
+      ],
+      "id": "nothing-due---stay-quiet"
+    }
+  ],
+  "connections": {
+    "Weekdays 07:00 SAST": {
+      "main": [
+        [
+          {
+            "node": "Build the reminder request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build the reminder request": {
+      "main": [
+        [
+          {
+            "node": "Sign request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign request": {
+      "main": [
+        [
+          {
+            "node": "Which obligations are due?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which obligations are due?": {
+      "main": [
+        [
+          {
+            "node": "Anything due today?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything due today?": {
+      "main": [
+        [
+          {
+            "node": "Build the briefing request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nothing due \u2014 stay quiet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build the briefing request": {
+      "main": [
+        [
+          {
+            "node": "Sign briefing request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign briefing request": {
+      "main": [
+        [
+          {
+            "node": "Generate the briefing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate the briefing": {
+      "main": [
+        [
+          {
+            "node": "Send to the owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "timezone": "Africa/Johannesburg"
+  },
+  "active": false,
+  "tags": [
+    {
+      "name": "technocede"
+    }
+  ]
+}
