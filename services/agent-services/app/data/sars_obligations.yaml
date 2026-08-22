@@ -1,0 +1,255 @@
+# South African statutory obligation calendar.
+#
+# READ THIS BEFORE CHANGING ANYTHING
+#
+# This file is the product. It is deliberately data rather than code so that a
+# deadline change can ship without a deploy, and so that a client's accountant
+# can read it and tell us if we are wrong.
+#
+# Two classes of date live here:
+#   * DERIVED — computable from statute and the taxpayer's own dates (EMP201 on
+#     the 7th, VAT201 on the last business day). The engine computes these.
+#   * ANNOUNCED — SARS or the Compensation Fund publishes them each year and
+#     they move (EMP501 reconciliation windows, COIDA filing season). These
+#     carry `announced: true` and MUST be confirmed against the current SARS
+#     external guide each year. The engine still computes a date so the client
+#     is never left without a reminder, but every output is labelled as
+#     provisional and tells the reader to confirm.
+#
+# This is an operational reminder tool, not tax advice, and every generated
+# output says so.
+#
+# Last reviewed: 2026-08. Review owner: Technocede compliance lead.
+# Review procedure: docs/agents/04-compliance.md
+
+obligations:
+  - code: EMP201
+    name: Monthly employer declaration (PAYE, UIF, SDL)
+    authority: SARS
+    applies_when: has_employees
+    frequency: monthly
+    period_label: month
+    due_rule:
+      anchor: period_end
+      offset_months: 1
+      day: 7
+      adjust: previous_business_day
+    penalty_note: >-
+      Late payment attracts a 10% penalty on the amount due plus interest.
+      Late submission attracts administrative penalties.
+    checklist:
+      - Payroll finalised and approved for the month
+      - PAYE, UIF and SDL totals agree to the payroll report
+      - EMP201 captured on eFiling
+      - Payment made by the due date (credit push or debit order)
+
+  - code: VAT201
+    name: VAT return and payment
+    authority: SARS
+    applies_when: vat_registered
+    frequency: bi_monthly
+    period_label: vat_period
+    variants:
+      - key: A
+        description: Category A — periods ending Jan, Mar, May, Jul, Sep, Nov
+        period_end_months: [1, 3, 5, 7, 9, 11]
+      - key: B
+        description: Category B — periods ending Feb, Apr, Jun, Aug, Oct, Dec
+        period_end_months: [2, 4, 6, 8, 10, 12]
+      - key: C
+        description: Category C — monthly, for taxable supplies above R30 million
+        period_end_months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    due_rule:
+      anchor: period_end
+      offset_months: 1
+      day: last_business_day
+      adjust: none
+      note: >-
+        Last business day of the month following the tax period, for returns
+        submitted and paid through eFiling. A manual submission at a SARS branch
+        is due by the 25th of that month, which is earlier — we use the eFiling
+        date because that is how our clients file.
+    penalty_note: >-
+      Late payment attracts a 10% penalty plus interest. Persistent
+      non-compliance affects Tax Compliance Status, which blocks tender bidding.
+    checklist:
+      - All sales invoices for the period captured
+      - All supplier tax invoices obtained and captured (no valid invoice, no input claim)
+      - Output tax and input tax reconciled to the general ledger
+      - Zero-rated and exempt supplies correctly classified
+      - VAT201 captured on eFiling and payment made
+
+  - code: EMP501
+    name: Employer reconciliation declaration
+    authority: SARS
+    applies_when: has_employees
+    frequency: biannual
+    announced: true
+    period_label: reconciliation_period
+    variants:
+      - key: interim
+        description: Interim reconciliation, 1 March to 31 August
+        period_start_month: 3
+        period_end_month: 8
+        due_month: 10
+        due_day: last_day
+      - key: annual
+        description: Annual reconciliation, full tax year 1 March to 28/29 February
+        period_start_month: 3
+        period_end_month: 2
+        due_month: 5
+        due_day: last_day
+    due_rule:
+      anchor: variant_due
+      adjust: previous_business_day
+    penalty_note: >-
+      Penalties of up to 10% of the total employees' tax for the period apply to
+      a late or non-submitted reconciliation.
+    checklist:
+      - All EMP201 declarations for the period submitted and paid
+      - IRP5/IT3(a) certificates generated for every employee
+      - EMP501 balanced — declarations, payments and certificates must agree
+      - Submitted via e@syFile Employer or eFiling
+
+  - code: IRP6_1
+    name: Provisional tax — first period
+    authority: SARS
+    applies_when: provisional_taxpayer
+    frequency: annual
+    period_label: provisional_period
+    due_rule:
+      anchor: financial_year_start
+      offset_months: 6
+      day: last_day
+      adjust: previous_business_day
+      note: Due on the last day of the sixth month of the year of assessment.
+    penalty_note: >-
+      Underestimation and late payment penalties apply. Interest runs on
+      underpayment.
+    checklist:
+      - Six-month management accounts prepared
+      - Taxable income for the full year estimated
+      - IRP6 captured on eFiling and payment made
+
+  - code: IRP6_2
+    name: Provisional tax — second period
+    authority: SARS
+    applies_when: provisional_taxpayer
+    frequency: annual
+    period_label: provisional_period
+    due_rule:
+      anchor: financial_year_end
+      offset_months: 0
+      day: last_day
+      adjust: previous_business_day
+      note: Due on the last day of the year of assessment.
+    penalty_note: >-
+      The second-period estimate carries an underestimation penalty of up to 20%
+      where the estimate is too low against the basic amount tests.
+    checklist:
+      - Full-year taxable income estimated as accurately as possible
+      - Estimate tested against the basic amount to avoid underestimation penalty
+      - IRP6 captured on eFiling and payment made
+
+  - code: IRP6_3
+    name: Provisional tax — third (voluntary top-up) payment
+    authority: SARS
+    applies_when: provisional_taxpayer
+    frequency: annual
+    optional: true
+    period_label: provisional_period
+    due_rule:
+      anchor: financial_year_end
+      offset_months: 6
+      day: last_day
+      adjust: previous_business_day
+      note: >-
+        Six months after year end. For a February year end the deadline is
+        30 September, i.e. seven months — the engine applies that exception.
+      february_year_end_offset_months: 7
+    penalty_note: >-
+      Voluntary. Making the top-up stops interest running on the shortfall.
+    checklist:
+      - Final taxable income computed
+      - Shortfall against provisional payments calculated
+      - Top-up paid to stop interest accruing
+
+  - code: ITR14
+    name: Company income tax return
+    authority: SARS
+    applies_when: always
+    frequency: annual
+    announced: true
+    period_label: year_of_assessment
+    due_rule:
+      anchor: financial_year_end
+      offset_months: 12
+      day: last_day
+      adjust: previous_business_day
+      note: >-
+        Within twelve months of the end of the year of assessment. SARS
+        publishes filing season dates each year — confirm before relying on this.
+    penalty_note: >-
+      Administrative non-compliance penalties accrue monthly for an outstanding
+      return, and outstanding returns break Tax Compliance Status.
+    checklist:
+      - Annual financial statements finalised and signed
+      - Tax computation prepared and reconciled to the AFS
+      - Supporting schedules ready
+      - ITR14 submitted on eFiling
+
+  - code: CIPC_AR
+    name: CIPC annual return
+    authority: CIPC
+    applies_when: always
+    frequency: annual
+    period_label: anniversary_year
+    due_rule:
+      anchor: incorporation_anniversary
+      business_days_after: 30
+      adjust: none
+      note: >-
+        Within 30 business days after the anniversary of the date of
+        incorporation. Filing fee is based on turnover.
+    penalty_note: >-
+      Failure to file annual returns leads to deregistration, which removes the
+      company's legal standing to trade or hold contracts.
+    checklist:
+      - Turnover figure for the year confirmed
+      - Annual return filed and fee paid on CIPC eServices
+      - Annual financial statements or financial accountability supplement filed
+
+  - code: COIDA_ROE
+    name: COIDA Return of Earnings (W.As.8)
+    authority: Compensation Fund
+    applies_when: has_employees
+    frequency: annual
+    announced: true
+    period_label: assessment_year
+    due_rule:
+      anchor: fixed_date
+      month: 5
+      day: last_day
+      adjust: previous_business_day
+      note: >-
+        The filing season is announced annually and has been extended in several
+        recent years. Confirm the current season before relying on this date.
+    penalty_note: >-
+      A late Return of Earnings attracts penalties and blocks the Letter of Good
+      Standing, which is a mandatory returnable on most public tenders.
+    checklist:
+      - Actual earnings for the past assessment year compiled
+      - Provisional earnings for the coming year estimated
+      - Return submitted on CF-Filing
+      - Assessment paid and Letter of Good Standing downloaded
+
+reminder_schedule:
+  # Days before the due date on which the agent nudges. Tuned so that the first
+  # nudge leaves time to actually gather documents, and the last one lands the
+  # working day before.
+  default: [21, 7, 2, 0]
+  monthly: [7, 2, 0]
+  overdue_followup_days: [1, 3, 7, 14, 30]
+
+status_thresholds:
+  due_soon_days: 14
