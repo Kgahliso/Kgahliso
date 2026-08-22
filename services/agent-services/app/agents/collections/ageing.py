@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date
 
 # South African debt prescribes three years after it becomes due
 # (Prescription Act 68 of 1969, s11(d)), unless interrupted by acknowledgement
@@ -24,12 +24,12 @@ AGEING_BUCKETS = ("current", "1-30", "31-60", "61-90", "90+")
 class DunningStage(int, enum.Enum):
     """Escalation ladder. Each step is a distinct tone and a distinct channel."""
 
-    PRE_DUE = 0        # courtesy reminder before the due date
-    DUE = 1            # due today
-    GENTLE = 2         # ~7 days overdue
-    FIRM = 3           # ~14 days overdue
-    FINAL = 4          # ~30 days overdue, final notice before escalation
-    HANDOVER = 5       # legal letter of demand / collections handover — human only
+    PRE_DUE = 0  # courtesy reminder before the due date
+    DUE = 1  # due today
+    GENTLE = 2  # ~7 days overdue
+    FIRM = 3  # ~14 days overdue
+    FINAL = 4  # ~30 days overdue, final notice before escalation
+    HANDOVER = 5  # legal letter of demand / collections handover — human only
 
 
 STAGE_THRESHOLD_DAYS = {

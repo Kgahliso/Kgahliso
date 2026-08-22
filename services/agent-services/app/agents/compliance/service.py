@@ -192,7 +192,8 @@ class ComplianceAgent:
                 line = (
                     f"- {o.name} ({o.code}), period {o.period_key}, "
                     f"due {o.due_date.isoformat()} "
-                    f"({abs(o.days_until_due)} days {'overdue' if o.days_until_due < 0 else 'away'})"
+                    f"({abs(o.days_until_due)} days "
+                    f"{'overdue' if o.days_until_due < 0 else 'away'})"
                 )
                 if o.is_provisional_date:
                     line += " [PROVISIONAL DATE — must be confirmed]"
@@ -289,19 +290,25 @@ class ComplianceAgent:
         as_of = as_of or date.today()
         schedule = deadlines.load_rules()["reminder_schedule"]
 
-        rows = self.db.execute(
-            select(ObligationInstance).where(
-                ObligationInstance.tenant_id == self.ctx.id,
-                ObligationInstance.status.notin_(
-                    [ObligationStatus.SUBMITTED, ObligationStatus.NOT_APPLICABLE]
-                ),
+        rows = (
+            self.db.execute(
+                select(ObligationInstance).where(
+                    ObligationInstance.tenant_id == self.ctx.id,
+                    ObligationInstance.status.notin_(
+                        [ObligationStatus.SUBMITTED, ObligationStatus.NOT_APPLICABLE]
+                    ),
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
 
         out = []
         for row in rows:
             delta = (row.due_date - as_of).days
-            offsets = schedule["monthly"] if row.obligation_code == "EMP201" else schedule["default"]
+            offsets = (
+                schedule["monthly"] if row.obligation_code == "EMP201" else schedule["default"]
+            )
             if delta >= 0 and delta in offsets:
                 out.append({"code": row.obligation_code, "period": row.period_key, "days": delta})
             elif delta < 0 and -delta in schedule["overdue_followup_days"]:

@@ -21,7 +21,12 @@ AS_OF = date(2026, 8, 22)
 
 @pytest.mark.parametrize(
     "year,easter",
-    [(2024, date(2024, 3, 31)), (2025, date(2025, 4, 20)), (2026, date(2026, 4, 5)), (2027, date(2027, 3, 28))],
+    [
+        (2024, date(2024, 3, 31)),
+        (2025, date(2025, 4, 20)),
+        (2026, date(2026, 4, 5)),
+        (2027, date(2027, 3, 28)),
+    ],
 )
 def test_easter_computus(year, easter):
     assert holidays.easter_sunday(year) == easter
@@ -151,7 +156,9 @@ def test_february_year_end_gets_seven_months_for_the_voluntary_top_up(obligation
 
 def test_non_february_year_end_gets_the_ordinary_six_months():
     obs = generate(
-        _profile(financial_year_end_month=6), as_of=date(2026, 8, 22), horizon_days=200,
+        _profile(financial_year_end_month=6),
+        as_of=date(2026, 8, 22),
+        horizon_days=200,
         lookback_days=200,
     )
     assert _due(obs, "IRP6_3", "FY2026").due_date == date(2026, 12, 31)

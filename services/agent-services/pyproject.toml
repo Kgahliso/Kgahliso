@@ -35,7 +35,16 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
-ignore = ["B008"]
+ignore = [
+    # FastAPI's Depends() in a default argument is the framework's own idiom.
+    "B008",
+    # UP042 wants StrEnum over (str, Enum). Deliberately not taken: StrEnum
+    # changes __str__ to return the bare value, and these enums are interpolated
+    # into audit detail, log lines and SQLAlchemy Enum columns. The current
+    # form is explicit — every call site uses .value — and a silent __str__
+    # change across eight enums is not worth the tidier base class.
+    "UP042",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

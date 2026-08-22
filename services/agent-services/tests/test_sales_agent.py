@@ -16,9 +16,13 @@ from app.agents.sales.schemas import (
     QualificationSignals,
     SalesReply,
 )
-from app.agents.sales.service import SalesAgent, is_opt_out_keyword, normalise_msisdn, within_service_window
+from app.agents.sales.service import (
+    SalesAgent,
+    is_opt_out_keyword,
+    normalise_msisdn,
+    within_service_window,
+)
 from app.models import AuditEvent, CatalogueItem, Contact, ConversationState, Lead, Message
-
 
 # ── Pure helpers ────────────────────────────────────────────────────────────
 
@@ -126,17 +130,17 @@ def test_a_reply_citing_an_unknown_sku_is_suppressed_and_escalated(ctx, llm, cat
     assert result.reply.unanswered is True
     assert result.reply.referenced_skus == []
 
-    violations = db.execute(
-        select(AuditEvent).where(AuditEvent.action == "reply.grounding_violation")
-    ).scalars().all()
+    violations = (
+        db.execute(select(AuditEvent).where(AuditEvent.action == "reply.grounding_violation"))
+        .scalars()
+        .all()
+    )
     assert violations and violations[-1].detail["unknown_skus"] == ["PIPE-200"]
 
 
 def test_a_partially_grounded_reply_keeps_only_known_skus(ctx, llm, catalogue):
     llm.queue_response(_reply(referenced_skus=["PIPE-110", "PIPE-999"]))
-    result = SalesAgent(ctx, llm).handle_inbound(
-        InboundMessage(msisdn="0821234567", text="pipes?")
-    )
+    result = SalesAgent(ctx, llm).handle_inbound(InboundMessage(msisdn="0821234567", text="pipes?"))
     assert result.reply.referenced_skus == ["PIPE-110"]
     assert result.reply.handover_required is True
 
@@ -144,9 +148,7 @@ def test_a_partially_grounded_reply_keeps_only_known_skus(ctx, llm, catalogue):
 def test_opt_out_is_honoured_without_calling_the_model(ctx, llm, db):
     """No response is queued: if the agent tried to call the model, StubLLM
     would raise. Opt-out must survive a model outage."""
-    result = SalesAgent(ctx, llm).handle_inbound(
-        InboundMessage(msisdn="0821234567", text="STOP")
-    )
+    result = SalesAgent(ctx, llm).handle_inbound(InboundMessage(msisdn="0821234567", text="STOP"))
 
     assert llm.calls == []
     assert result.reply.intent is Intent.OPT_OUT
@@ -170,9 +172,7 @@ def test_an_opted_out_contact_is_not_messaged_again(ctx, llm, catalogue):
 
 def test_a_thread_owned_by_a_human_is_not_answered_by_the_agent(ctx, llm, catalogue, db):
     llm.queue_response(_reply())
-    first = SalesAgent(ctx, llm).handle_inbound(
-        InboundMessage(msisdn="0821234567", text="hello")
-    )
+    first = SalesAgent(ctx, llm).handle_inbound(InboundMessage(msisdn="0821234567", text="hello"))
 
     from app.models import Conversation
 
@@ -190,9 +190,13 @@ def test_a_thread_owned_by_a_human_is_not_answered_by_the_agent(ctx, llm, catalo
 
 def test_inbound_messages_are_persisted_even_when_the_agent_stays_silent(ctx, llm, db):
     SalesAgent(ctx, llm).handle_inbound(InboundMessage(msisdn="0821234567", text="stop"))
-    bodies = db.execute(
-        select(Message.body).where(Message.tenant_id == ctx.id).order_by(Message.created_at)
-    ).scalars().all()
+    bodies = (
+        db.execute(
+            select(Message.body).where(Message.tenant_id == ctx.id).order_by(Message.created_at)
+        )
+        .scalars()
+        .all()
+    )
     assert bodies[0] == "stop"
 
 

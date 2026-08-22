@@ -17,7 +17,7 @@ from starlette.requests import Request
 
 from app.config import get_settings
 from app.llm import LLMError, LLMRefusal
-from app.routers import bi, collections, compliance, health, sales, tenders, tenants
+from app.routers import bi, collections, compliance, health, sales, tenants, tenders
 from app.security import verify_signature
 
 settings = get_settings()

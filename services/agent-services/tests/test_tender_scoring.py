@@ -8,8 +8,8 @@ import pytest
 
 from app.agents.tender.scoring import (
     FitInput,
-    cidb_eligibility,
     choose_preference_system,
+    cidb_eligibility,
     estimate_preference_points,
     parse_cidb,
     price_points,
@@ -89,9 +89,9 @@ def test_zero_lowest_price_is_rejected_rather_than_dividing_by_zero():
 
 
 def test_system_switches_at_the_regulated_threshold():
-    assert choose_preference_system(4_999_999_999) == "80/20"   # just under R50m
-    assert choose_preference_system(5_000_000_000) == "80/20"   # exactly R50m
-    assert choose_preference_system(5_000_000_001) == "90/10"   # above R50m
+    assert choose_preference_system(4_999_999_999) == "80/20"  # just under R50m
+    assert choose_preference_system(5_000_000_000) == "80/20"  # exactly R50m
+    assert choose_preference_system(5_000_000_001) == "90/10"  # above R50m
 
 
 def test_stated_goal_points_are_used_and_not_marked_estimated():

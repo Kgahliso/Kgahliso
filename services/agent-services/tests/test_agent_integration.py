@@ -90,9 +90,7 @@ def test_one_tenants_invoices_are_invisible_to_another(db, tenant, llm):
     )
     CollectionsAgent(TenantContext(tenant=tenant, db=db), llm).sync_invoices("csv", [invoice])
 
-    other_worklist = CollectionsAgent(
-        TenantContext(tenant=other, db=db), llm
-    ).worklist(TODAY)
+    other_worklist = CollectionsAgent(TenantContext(tenant=other, db=db), llm).worklist(TODAY)
     assert other_worklist.chase == []
     assert other_worklist.total_outstanding_cents == 0
 
@@ -216,9 +214,7 @@ def test_a_promise_to_pay_is_recorded_and_suppresses_chasing(ctx, llm, db):
     )
     agent.interpret_reply(invoice.id, "I'll pay next Friday")
 
-    promise = db.execute(
-        select(PromiseToPay).where(PromiseToPay.tenant_id == ctx.id)
-    ).scalar_one()
+    promise = db.execute(select(PromiseToPay).where(PromiseToPay.tenant_id == ctx.id)).scalar_one()
     assert promise.promised_date == TODAY + timedelta(days=5)
 
     worklist = agent.worklist(TODAY)
@@ -274,7 +270,7 @@ def test_reconciliation_forces_review_on_anything_but_an_exact_match(ctx, llm):
 
 
 def _tender(**overrides) -> TenderIn:
-    from datetime import datetime, UTC
+    from datetime import UTC, datetime
 
     base = dict(
         source="etenders",
@@ -333,7 +329,7 @@ def test_a_good_tender_is_assessed_as_worth_bidding(ctx, llm, db):
 
 def test_a_disqualifier_overrides_the_models_recommendation(ctx, llm, db):
     """The model may argue for bidding. A missed compulsory briefing is final."""
-    from datetime import datetime, UTC
+    from datetime import UTC, datetime
 
     tenant = ctx.tenant
     tenant.profile = {**tenant.profile, "tax_compliant": True, "provinces": ["Gauteng"]}
@@ -358,9 +354,7 @@ def test_a_disqualifier_overrides_the_models_recommendation(ctx, llm, db):
 
 def test_pricing_scenarios_need_no_model_call(ctx, llm):
     out = TenderAgent(ctx, llm).price_scenario(
-        __import__(
-            "app.agents.tender.schemas", fromlist=["PricingScenarioIn"]
-        ).PricingScenarioIn(
+        __import__("app.agents.tender.schemas", fromlist=["PricingScenarioIn"]).PricingScenarioIn(
             our_price_cents=1_100_000, assumed_lowest_price_cents=1_000_000
         )
     )
@@ -383,9 +377,7 @@ def test_the_calendar_persists_instances_and_hides_filed_periods(ctx, llm, db):
 
     target = next(o for o in calendar.upcoming if o.code == "EMP201")
     agent.mark_submitted(
-        SubmissionIn(
-            obligation_code="EMP201", period_key=target.period_key, reference="EFILE-123"
-        )
+        SubmissionIn(obligation_code="EMP201", period_key=target.period_key, reference="EFILE-123")
     )
 
     refreshed = agent.calendar(as_of=TODAY, horizon_days=120, lookback_days=60)
@@ -415,18 +407,21 @@ def test_reminders_fire_on_the_scheduled_offsets_only(ctx, llm, db):
     agent = ComplianceAgent(ctx, llm)
     agent.calendar(as_of=TODAY, horizon_days=200, lookback_days=0)
 
-    row = db.execute(
-        select(ObligationInstance).where(
-            ObligationInstance.tenant_id == ctx.id, ObligationInstance.obligation_code == "EMP201"
+    row = (
+        db.execute(
+            select(ObligationInstance).where(
+                ObligationInstance.tenant_id == ctx.id,
+                ObligationInstance.obligation_code == "EMP201",
+            )
         )
-    ).scalars().first()
+        .scalars()
+        .first()
+    )
 
     on_offset = agent.due_for_reminder(row.due_date - timedelta(days=7))
     off_offset = agent.due_for_reminder(row.due_date - timedelta(days=6))
     assert any(r["code"] == "EMP201" for r in on_offset)
-    assert not any(
-        r["code"] == "EMP201" and r.get("period") == row.period_key for r in off_offset
-    )
+    assert not any(r["code"] == "EMP201" and r.get("period") == row.period_key for r in off_offset)
 
 
 # ── Insights ────────────────────────────────────────────────────────────────
@@ -452,8 +447,8 @@ def test_the_brief_only_reports_on_agents_the_tenant_pays_for(ctx, llm, db):
     brief = InsightsAgent(ctx, llm).brief(as_of=TODAY, persist=False)
 
     keys = {m.key for m in brief.metrics}
-    assert "receivables" not in keys        # collections is cancelled
-    assert "tenders_assessed" not in keys   # tender is cancelled
+    assert "receivables" not in keys  # collections is cancelled
+    assert "tenders_assessed" not in keys  # tender is cancelled
     assert "Finance & Collections" in brief.coverage_note
     assert "Not covered" in brief.coverage_note
 
@@ -475,15 +470,28 @@ def test_debtor_concentration_is_flagged(ctx, llm, db):
     CollectionsAgent(ctx, llm).sync_invoices(
         "csv",
         [
-            _invoice(external_id="A", number="INV-A", customer_name="Big Customer",
-                     amount_due_cents=90_000_00, total_cents=90_000_00),
-            _invoice(external_id="B", number="INV-B", customer_name="Small Customer",
-                     amount_due_cents=10_000_00, total_cents=10_000_00),
+            _invoice(
+                external_id="A",
+                number="INV-A",
+                customer_name="Big Customer",
+                amount_due_cents=90_000_00,
+                total_cents=90_000_00,
+            ),
+            _invoice(
+                external_id="B",
+                number="INV-B",
+                customer_name="Small Customer",
+                amount_due_cents=10_000_00,
+                total_cents=10_000_00,
+            ),
         ],
     )
     llm.queue_response(
-        BriefNarrative(headline="Concentration risk.", narrative="One customer dominates.",
-                       actions=["Call Big Customer"])
+        BriefNarrative(
+            headline="Concentration risk.",
+            narrative="One customer dominates.",
+            actions=["Call Big Customer"],
+        )
     )
     brief = InsightsAgent(ctx, llm).brief(as_of=TODAY, persist=False)
     assert any("concentration" in a.title.lower() for a in brief.alerts)

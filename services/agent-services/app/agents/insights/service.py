@@ -39,9 +39,7 @@ class InsightsAgent:
         rows = self.db.execute(
             select(AgentSubscription.agent).where(
                 AgentSubscription.tenant_id == self.ctx.id,
-                AgentSubscription.status.in_(
-                    [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL]
-                ),
+                AgentSubscription.status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL]),
             )
         ).scalars()
         return {a.value for a in rows}
@@ -175,9 +173,7 @@ class InsightsAgent:
         for m in metrics:
             row = existing.get((m.key, as_of))
             if row is None:
-                row = KpiSnapshot(
-                    tenant_id=self.ctx.id, metric=m.key, as_of=as_of, unit=m.unit
-                )
+                row = KpiSnapshot(tenant_id=self.ctx.id, metric=m.key, as_of=as_of, unit=m.unit)
                 self.db.add(row)
             row.value = m.value
             row.unit = m.unit

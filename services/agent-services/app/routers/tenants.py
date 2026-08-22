@@ -134,9 +134,7 @@ def update_profile(profile: dict, ctx: TenantContext = Depends(get_tenant)) -> T
 
 
 @router.post("/me/subscriptions", status_code=status.HTTP_201_CREATED)
-def upsert_subscription(
-    payload: SubscriptionIn, ctx: TenantContext = Depends(get_tenant)
-) -> dict:
+def upsert_subscription(payload: SubscriptionIn, ctx: TenantContext = Depends(get_tenant)) -> dict:
     sub = ctx.db.execute(
         select(AgentSubscription).where(
             AgentSubscription.tenant_id == ctx.id, AgentSubscription.agent == payload.agent

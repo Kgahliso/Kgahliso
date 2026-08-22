@@ -125,17 +125,19 @@ class KpiEngine:
         invoiced = self._invoiced(current)
         invoiced_prior = self._invoiced(prior)
 
-        open_invoices = self.db.execute(
-            select(Invoice).where(
-                Invoice.tenant_id == self.tenant_id,
-                Invoice.status.notin_([InvoiceStatus.PAID, InvoiceStatus.WRITTEN_OFF]),
+        open_invoices = (
+            self.db.execute(
+                select(Invoice).where(
+                    Invoice.tenant_id == self.tenant_id,
+                    Invoice.status.notin_([InvoiceStatus.PAID, InvoiceStatus.WRITTEN_OFF]),
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
 
         receivables = sum(i.amount_due_cents for i in open_invoices)
-        overdue = sum(
-            i.amount_due_cents for i in open_invoices if i.due_date < current[1]
-        )
+        overdue = sum(i.amount_due_cents for i in open_invoices if i.due_date < current[1])
         period_days = (current[1] - current[0]).days + 1
         dso = ageing.days_sales_outstanding(receivables, invoiced, period_days)
 
@@ -153,9 +155,13 @@ class KpiEngine:
 
         return [
             Metric("invoiced", "Invoiced", invoiced, "zar_cents", invoiced_prior, "up"),
-            Metric("receivables", "Outstanding receivables", receivables, "zar_cents", None, "down"),
+            Metric(
+                "receivables", "Outstanding receivables", receivables, "zar_cents", None, "down"
+            ),
             Metric("overdue_value", "Overdue receivables", overdue, "zar_cents", None, "down"),
-            Metric("overdue_pct", "Overdue share of the book", overdue_pct, "percent", None, "down"),
+            Metric(
+                "overdue_pct", "Overdue share of the book", overdue_pct, "percent", None, "down"
+            ),
             Metric("dso", "Days sales outstanding", dso, "days", None, "down"),
             Metric(
                 "debtor_concentration",
@@ -286,12 +292,16 @@ class KpiEngine:
         by_key = {m.key: m for m in metrics}
 
         if "compliance" in self.subscribed:
-            overdue = self.db.execute(
-                select(ObligationInstance).where(
-                    ObligationInstance.tenant_id == self.tenant_id,
-                    ObligationInstance.status == ObligationStatus.OVERDUE,
+            overdue = (
+                self.db.execute(
+                    select(ObligationInstance).where(
+                        ObligationInstance.tenant_id == self.tenant_id,
+                        ObligationInstance.status == ObligationStatus.OVERDUE,
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             if overdue:
                 codes = ", ".join(sorted({o.obligation_code for o in overdue}))
                 out.append(
@@ -346,9 +356,7 @@ class KpiEngine:
                 )
             ).all()
             closing_this_week = [
-                t
-                for t, _ in soon
-                if t.closing_at and 0 <= (t.closing_at.date() - as_of).days <= 7
+                t for t, _ in soon if t.closing_at and 0 <= (t.closing_at.date() - as_of).days <= 7
             ]
             if closing_this_week:
                 refs = ", ".join(t.reference for t in closing_this_week[:3])

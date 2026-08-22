@@ -116,9 +116,7 @@ class CatalogueItemIn(BaseModel):
 
 
 @router.put("/catalogue")
-def replace_catalogue(
-    items: list[CatalogueItemIn], ctx: TenantContext = Depends(_tenant)
-) -> dict:
+def replace_catalogue(items: list[CatalogueItemIn], ctx: TenantContext = Depends(_tenant)) -> dict:
     """Upsert the tenant catalogue.
 
     Called by the nightly sync workflow from the client's spreadsheet, Shopify

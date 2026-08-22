@@ -177,8 +177,8 @@ class AuditEvent(Base):
 class ConsentBasis(str, enum.Enum):
     """POPIA s11 lawful basis for processing, recorded per contact."""
 
-    CONSENT = "consent"          # explicit opt-in captured
-    CONTRACT = "contract"        # necessary to perform a contract
+    CONSENT = "consent"  # explicit opt-in captured
+    CONTRACT = "contract"  # necessary to perform a contract
     LEGAL_OBLIGATION = "legal_obligation"
     LEGITIMATE_INTEREST = "legitimate_interest"
     EXISTING_CUSTOMER = "existing_customer"  # s69(3) carve-out for direct marketing
@@ -224,9 +224,9 @@ class Contact(Base, TimestampMixin):
 
 
 class ConversationState(str, enum.Enum):
-    BOT = "bot"                     # agent is handling it
+    BOT = "bot"  # agent is handling it
     AWAITING_HUMAN = "awaiting_human"  # escalated, waiting for a person
-    HUMAN = "human"                 # a person has taken over
+    HUMAN = "human"  # a person has taken over
     CLOSED = "closed"
 
 

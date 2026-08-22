@@ -136,9 +136,7 @@ def choose_preference_system(estimated_value_cents: int | None) -> str:
     return "80/20" if estimated_value_cents <= rules["threshold_rand_value_cents"] else "90/10"
 
 
-def price_points(
-    our_price_cents: int, lowest_price_cents: int, system: str = "80/20"
-) -> Decimal:
+def price_points(our_price_cents: int, lowest_price_cents: int, system: str = "80/20") -> Decimal:
     """Preferential Procurement Regulations price formula.
 
         Ps = MaxPricePoints * (1 - (Pt - Pmin) / Pmin)
@@ -266,7 +264,9 @@ def _tokens(value: str | None) -> set[str]:
     return {t for t in re.split(r"[^a-z0-9]+", (value or "").lower()) if len(t) > 2}
 
 
-def score_fit(data: FitInput, *, now: datetime | None = None, weights: dict | None = None) -> FitResult:
+def score_fit(
+    data: FitInput, *, now: datetime | None = None, weights: dict | None = None
+) -> FitResult:
     """Score how well a tender matches a company, 0-100.
 
     Disqualifiers are reported separately from the score. A tender that closed
@@ -287,7 +287,8 @@ def score_fit(data: FitInput, *, now: datetime | None = None, weights: dict | No
             disqualifiers.append("tender has already closed")
         elif closing - now < timedelta(hours=MIN_PREP_HOURS):
             gaps.append(
-                f"closes in under {MIN_PREP_HOURS}h — only viable if the bid pack is already current"
+                f"closes in under {MIN_PREP_HOURS}h — only viable if the bid pack "
+                "is already current"
             )
 
     if data.briefing_compulsory and data.briefing_at is not None:
@@ -412,9 +413,7 @@ def required_documents(*, is_construction: bool, has_local_content: bool) -> lis
     docs: list[dict] = []
 
     for form in rules["sbd_forms"]:
-        if form["always_required"]:
-            docs.append({"code": form["code"], "name": form["name"], "blocking": True})
-        elif form["code"] == "SBD6.2" and has_local_content:
+        if form["always_required"] or form["code"] == "SBD6.2" and has_local_content:
             docs.append({"code": form["code"], "name": form["name"], "blocking": True})
 
     for doc in rules["supporting_documents"]:

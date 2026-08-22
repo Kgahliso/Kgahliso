@@ -175,7 +175,9 @@ class TenderAgent:
             is_construction=bool(
                 extraction.is_construction if extraction else tender.required_cidb_grading
             ),
-            has_local_content=bool(extraction.has_local_content_requirement if extraction else False),
+            has_local_content=bool(
+                extraction.has_local_content_requirement if extraction else False
+            ),
         )
 
         recommendation = self._recommend(tender, fit, decision, extraction)
@@ -222,7 +224,7 @@ class TenderAgent:
             f"Buyer: {tender.buyer or 'not stated'}",
             f"Province: {tender.province or 'not stated'}",
             f"Closing: {tender.closing_at.isoformat() if tender.closing_at else 'not stated'}",
-            f"Estimated value: "
+            "Estimated value: "
             + (
                 f"R{tender.estimated_value_cents / 100:,.0f}"
                 if tender.estimated_value_cents
@@ -242,7 +244,8 @@ class TenderAgent:
                 f"From the bid document (confidence {extraction.extraction_confidence}):",
                 f"Summary: {extraction.summary}",
                 f"Scope: {'; '.join(extraction.scope_items) or 'not itemised'}",
-                f"Functionality criteria: {'; '.join(extraction.functionality_criteria) or 'none stated'}",
+                "Functionality criteria: "
+                f"{'; '.join(extraction.functionality_criteria) or 'none stated'}",
                 f"Red flags: {'; '.join(extraction.red_flags) or 'none'}",
             ]
         facts.append("\nWrite the recommendation.")

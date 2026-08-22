@@ -146,10 +146,7 @@ def due_date_for(
         offset = spec.get("offset_months", 0)
         # A February year end gets an extra month on the voluntary third
         # provisional payment, so the deadline lands on 30 September.
-        if (
-            profile.financial_year_end_month == 2
-            and "february_year_end_offset_months" in spec
-        ):
+        if profile.financial_year_end_month == 2 and "february_year_end_offset_months" in spec:
             offset = spec["february_year_end_offset_months"]
         base = holidays.add_months(fy_end, offset)
         day = _resolve_day(base.year, base.month, spec.get("day", "last_day"))
@@ -332,7 +329,9 @@ def _instances(
                 period_end = holidays.last_day_of_month(
                     year if variant["key"] != "annual" else year, variant["period_end_month"]
                 )
-                results.append((due, period_start, period_end, f"{year}-{variant['key']}", variant["key"]))
+                results.append(
+                    (due, period_start, period_end, f"{year}-{variant['key']}", variant["key"])
+                )
         return results
 
     # Annual obligations, anchored on the tenant's own year end or anniversary.

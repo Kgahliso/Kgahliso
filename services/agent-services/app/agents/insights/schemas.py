@@ -71,9 +71,7 @@ class AskIn(BaseModel):
 class AskOut(BaseModel):
     answer: str = Field(description="Plain-English answer grounded only in the supplied metrics")
     metrics_used: list[str] = Field(description="Metric keys the answer relies on")
-    answerable: bool = Field(
-        description="False when the supplied data cannot answer the question"
-    )
+    answerable: bool = Field(description="False when the supplied data cannot answer the question")
     what_would_be_needed: str | None = Field(
         default=None, description="When not answerable, what data would be required"
     )

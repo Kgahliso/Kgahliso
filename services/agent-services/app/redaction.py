@@ -73,6 +73,7 @@ def redact(text: str, *, keep_vat: bool = False) -> RedactionResult:
         return new
 
     out = text
+
     # Card numbers first — a Luhn-valid 16-digit run must not be mistaken for
     # anything else. Non-Luhn runs are left alone (they are usually references).
     def _card_repl(match: re.Match[str]) -> str:

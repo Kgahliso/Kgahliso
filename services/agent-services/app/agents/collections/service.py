@@ -14,7 +14,6 @@ from app.agents.collections.schemas import (
     DunningMessage,
     InvoiceIn,
     PaymentPromise,
-    ReconciliationMatch,
     ReconciliationOut,
     SuppressedItem,
     SyncResult,
@@ -152,12 +151,16 @@ class CollectionsAgent:
     # ── worklist ───────────────────────────────────────────────────────────
 
     def _invoice_views(self, as_of: date) -> tuple[list[ageing.InvoiceView], dict[str, Invoice]]:
-        rows = self.db.execute(
-            select(Invoice).where(
-                Invoice.tenant_id == self.ctx.id,
-                Invoice.status.notin_([InvoiceStatus.PAID, InvoiceStatus.WRITTEN_OFF]),
+        rows = (
+            self.db.execute(
+                select(Invoice).where(
+                    Invoice.tenant_id == self.ctx.id,
+                    Invoice.status.notin_([InvoiceStatus.PAID, InvoiceStatus.WRITTEN_OFF]),
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
 
         # Total exposure per customer, so concentration risk is visible.
         exposure: dict[str, int] = {}
@@ -397,8 +400,7 @@ class CollectionsAgent:
                     tenant_id=self.ctx.id,
                     invoice_id=invoice.id,
                     promised_date=promise.promised_date,
-                    promised_amount_cents=promise.promised_amount_cents
-                    or invoice.amount_due_cents,
+                    promised_amount_cents=promise.promised_amount_cents or invoice.amount_due_cents,
                     notes=promise.suggested_action,
                 )
             )
@@ -423,13 +425,17 @@ class CollectionsAgent:
     def review_promises(self, as_of: date | None = None) -> dict:
         """Mark promises kept or broken. Broken promises re-enter the worklist."""
         as_of = as_of or date.today()
-        due = self.db.execute(
-            select(PromiseToPay).where(
-                PromiseToPay.tenant_id == self.ctx.id,
-                PromiseToPay.kept.is_(None),
-                PromiseToPay.promised_date < as_of,
+        due = (
+            self.db.execute(
+                select(PromiseToPay).where(
+                    PromiseToPay.tenant_id == self.ctx.id,
+                    PromiseToPay.kept.is_(None),
+                    PromiseToPay.promised_date < as_of,
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
 
         kept = broken = 0
         for promise in due:
@@ -457,12 +463,16 @@ class CollectionsAgent:
 
     def reconcile(self, bank_lines: list[dict]) -> ReconciliationOut:
         """Match bank statement lines to open invoices."""
-        open_invoices = self.db.execute(
-            select(Invoice).where(
-                Invoice.tenant_id == self.ctx.id,
-                Invoice.status.notin_([InvoiceStatus.PAID, InvoiceStatus.WRITTEN_OFF]),
+        open_invoices = (
+            self.db.execute(
+                select(Invoice).where(
+                    Invoice.tenant_id == self.ctx.id,
+                    Invoice.status.notin_([InvoiceStatus.PAID, InvoiceStatus.WRITTEN_OFF]),
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
 
         candidates = [
             {

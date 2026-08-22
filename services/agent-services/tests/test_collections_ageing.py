@@ -35,7 +35,15 @@ def _inv(**overrides) -> InvoiceView:
 
 @pytest.mark.parametrize(
     "overdue,bucket",
-    [(-10, "current"), (0, "current"), (1, "1-30"), (30, "1-30"), (31, "31-60"), (90, "61-90"), (91, "90+")],
+    [
+        (-10, "current"),
+        (0, "current"),
+        (1, "1-30"),
+        (30, "1-30"),
+        (31, "31-60"),
+        (90, "61-90"),
+        (91, "90+"),
+    ],
 )
 def test_ageing_buckets_at_their_boundaries(overdue, bucket):
     assert ageing_bucket(TODAY - timedelta(days=overdue), TODAY) == bucket
@@ -94,9 +102,7 @@ def test_disputed_invoices_are_never_chased():
 
 
 def test_a_live_promise_to_pay_suppresses_chasing():
-    _, suppressed = build_worklist(
-        [_inv(open_promise_date=TODAY + timedelta(days=3))], TODAY
-    )
+    _, suppressed = build_worklist([_inv(open_promise_date=TODAY + timedelta(days=3))], TODAY)
     assert "promised payment" in suppressed[0].reason
 
 

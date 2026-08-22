@@ -120,15 +120,19 @@ class SalesAgent:
         return contact
 
     def _get_or_create_conversation(self, contact: Contact, channel: str) -> Conversation:
-        conversation = self.db.execute(
-            select(Conversation)
-            .where(
-                Conversation.tenant_id == self.ctx.id,
-                Conversation.contact_id == contact.id,
-                Conversation.state != ConversationState.CLOSED,
+        conversation = (
+            self.db.execute(
+                select(Conversation)
+                .where(
+                    Conversation.tenant_id == self.ctx.id,
+                    Conversation.contact_id == contact.id,
+                    Conversation.state != ConversationState.CLOSED,
+                )
+                .order_by(Conversation.created_at.desc())
             )
-            .order_by(Conversation.created_at.desc())
-        ).scalars().first()
+            .scalars()
+            .first()
+        )
 
         if conversation is None:
             conversation = Conversation(
@@ -139,11 +143,15 @@ class SalesAgent:
         return conversation
 
     def _catalogue(self) -> list[dict]:
-        items = self.db.execute(
-            select(CatalogueItem)
-            .where(CatalogueItem.tenant_id == self.ctx.id, CatalogueItem.active.is_(True))
-            .order_by(CatalogueItem.sku)  # deterministic order keeps the cache warm
-        ).scalars().all()
+        items = (
+            self.db.execute(
+                select(CatalogueItem)
+                .where(CatalogueItem.tenant_id == self.ctx.id, CatalogueItem.active.is_(True))
+                .order_by(CatalogueItem.sku)  # deterministic order keeps the cache warm
+            )
+            .scalars()
+            .all()
+        )
 
         return [
             {
@@ -160,12 +168,16 @@ class SalesAgent:
         ]
 
     def _history(self, conversation: Conversation) -> list[Message]:
-        return self.db.execute(
-            select(Message)
-            .where(Message.conversation_id == conversation.id)
-            .order_by(Message.created_at.desc())
-            .limit(VERBATIM_TURNS)
-        ).scalars().all()[::-1]
+        return (
+            self.db.execute(
+                select(Message)
+                .where(Message.conversation_id == conversation.id)
+                .order_by(Message.created_at.desc())
+                .limit(VERBATIM_TURNS)
+            )
+            .scalars()
+            .all()[::-1]
+        )
 
     # ── the turn ───────────────────────────────────────────────────────────
 
@@ -298,8 +310,7 @@ class SalesAgent:
         ]
         if conversation.summary:
             parts.append(
-                "\nEarlier in this conversation:\n"
-                + redact_if_enabled(conversation.summary)
+                "\nEarlier in this conversation:\n" + redact_if_enabled(conversation.summary)
             )
         if history_lines:
             parts.append("\nRecent messages:\n" + "\n".join(history_lines))
@@ -412,13 +423,17 @@ class SalesAgent:
         if reply.intent in {Intent.SPAM, Intent.OPT_OUT, Intent.SMALL_TALK}:
             return None
 
-        lead = self.db.execute(
-            select(Lead).where(
-                Lead.tenant_id == self.ctx.id,
-                Lead.contact_id == contact.id,
-                Lead.stage.notin_([LeadStage.WON, LeadStage.LOST, LeadStage.DISQUALIFIED]),
+        lead = (
+            self.db.execute(
+                select(Lead).where(
+                    Lead.tenant_id == self.ctx.id,
+                    Lead.contact_id == contact.id,
+                    Lead.stage.notin_([LeadStage.WON, LeadStage.LOST, LeadStage.DISQUALIFIED]),
+                )
             )
-        ).scalars().first()
+            .scalars()
+            .first()
+        )
 
         if lead is None:
             lead = Lead(
